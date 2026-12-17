@@ -1,12 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 
-const SUGGESTIONS = [
-  "Summarize my background",
-  "What roles have I held?",
-  "What skills stand out?",
-  "Where did I study?",
-];
-
 async function readError(response) {
   try {
     const data = await response.json();
@@ -26,13 +19,6 @@ export default function App() {
   const threadRef = useRef(null);
 
   useEffect(() => {
-    fetch("/api/health")
-      .then((response) => response.json())
-      .then(setStatus)
-      .catch(() => setError("Backend is not running. Start it on port 8000."));
-  }, []);
-
-  useEffect(() => {
     const node = threadRef.current;
     if (node) node.scrollTop = node.scrollHeight;
   }, [messages, busy]);
@@ -44,17 +30,12 @@ export default function App() {
     const body = new FormData();
     body.append("file", file);
     try {
-      const response = await fetch("/api/resume", { method: "POST", body });
+      const response = await fetch("/api/upload", { method: "POST", body });
       if (!response.ok) throw new Error(await readError(response));
       const next = await response.json();
-      setStatus(next);
-      setMessages([
-        {
-          role: "assistant",
-          content: `I've read ${next.filename}. Ask me about your experience, skills, education, or projects.`,
-          sources: [],
-        },
-      ]);
+      if (next.answer) throw new Error(next.answer);
+      setStatus({ filename: file.name });
+      setMessages([]);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -62,38 +43,21 @@ export default function App() {
     }
   }
 
-  async function clearResume() {
-    setError("");
-    const response = await fetch("/api/resume", { method: "DELETE" });
-    setStatus(await response.json());
-    setMessages([]);
-    setDraft("");
-  }
-
   async function send(text) {
     const message = (text ?? draft).trim();
-    if (!message || busy || !status?.ready) return;
+    if (!message || busy || !status?.filename) return;
     setDraft("");
     setError("");
-    const history = messages
-      .filter((item) => item.role === "user" || item.role === "assistant")
-      .slice(-6)
-      .map(({ role, content }) => ({ role, content }));
-    const nextMessages = [...messages, { role: "user", content: message }];
-    setMessages(nextMessages);
     setBusy(true);
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, history }),
+        body: JSON.stringify({ message }),
       });
       if (!response.ok) throw new Error(await readError(response));
       const data = await response.json();
-      setMessages([
-        ...nextMessages,
-        { role: "assistant", content: data.answer, sources: data.sources || [], mode: data.mode },
-      ]);
+      setMessages((current) => [...current, { role: "assistant", content: data.answer }]);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -101,7 +65,7 @@ export default function App() {
     }
   }
 
-  const ready = Boolean(status?.ready);
+  const ready = Boolean(status?.filename);
 
   return (
     <main>
@@ -116,26 +80,12 @@ export default function App() {
             event.target.value = "";
           }}
         />
-        {uploading && " Reading…"}
+        {uploading ? " Reading…" : ready ? ` ${status.filename}` : null}
       </p>
 
       <div className="thread" ref={threadRef}>
-        {messages.length === 0 && (
-          <p className="note">{ready ? "Ask a question about your resume." : "Upload a PDF, then ask a question."}</p>
-        )}
         {messages.map((message, index) => (
-          <p key={index} className={message.role}>
-            <strong>{message.role === "user" ? "You" : "Bot"}: </strong>
-            {message.content}
-            {message.sources?.length > 0 && (
-              <details>
-                <summary>Passages used</summary>
-                {message.sources.map((source, sourceIndex) => (
-                  <span key={sourceIndex}>{source.text}</span>
-                ))}
-              </details>
-            )}
-          </p>
+          <p key={index}>{message.content}</p>
         ))}
         {busy && <p className="note">Looking through the resume…</p>}
       </div>

@@ -1,15 +1,16 @@
 
 import os
-import httpx
+from pathlib import Path
 
+import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, UploadFile, File
+from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from rag import extract_pdf, chunk_text, retrieve
+from rag import find_matching_chunks, read_pdf, split_into_chunks
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 app = FastAPI(title="Resume RAG")
 
@@ -33,11 +34,14 @@ async def upload_resume(file: UploadFile = File(...)):
 
     pdf = await file.read()
 
-    text = extract_pdf(pdf)
+    text = read_pdf(pdf)
 
-    resume_chunks = chunk_text(text)
+    resume_chunks = split_into_chunks(text)
 
-    return {"message": "Resume uploaded successfully!"}
+    if not resume_chunks:
+        return {"answer": "No readable text in that PDF."}
+
+    return {"filename": file.filename or "resume.pdf"}
 
 
 @app.post("/api/chat")
@@ -48,7 +52,7 @@ async def chat(question: Question):
 
     api_key = os.getenv("GEMINI_API_KEY")
 
-    relevant_chunks = retrieve(resume_chunks, question.message)
+    relevant_chunks = find_matching_chunks(resume_chunks, question.message)
 
     context = "\n\n".join(relevant_chunks)
 
@@ -66,20 +70,25 @@ async def chat(question: Question):
     {question.message}
     """
 
-    async with httpx.AsyncClient(timeout=60) as client:
-
-        response = await client.post(
-            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json={
-                "model": "gemini-3.5-flash",
-                "messages": [
-                    {"role": "user", "content": prompt}
-                ],
-                "temperature": 0.2
-            }
-        )
-
-    answer = response.json()["choices"][0]["message"]["content"]
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            response = await client.post(
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "model": "gemini-3.5-flash",
+                    "messages": [
+                        {"role": "user", "content": prompt}
+                    ],
+                    "temperature": 0.2
+                }
+            )
+        data = response.json()
+    except httpx.HTTPError:
+        return {"answer": "Gemini did not respond. Try asking again."}
+    try:
+        answer = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        return {"answer": "Gemini could not answer. Try again."}
 
     return {"answer": answer}

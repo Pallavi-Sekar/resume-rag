@@ -1,3 +1,9 @@
+"""Read a resume PDF and find the parts that match a question.
+
+1. read_pdf turns the PDF into text.
+2. split_into_chunks breaks that text into short pieces.
+3. find_matching_chunks keeps the pieces that share words with the question.
+"""
 
 import re
 from io import BytesIO
@@ -5,68 +11,54 @@ from io import BytesIO
 from pypdf import PdfReader
 
 
-# Extract text from PDF
-def extract_pdf(data: bytes) -> str:
-
-    pdf = PdfReader(BytesIO(data))
-
-    text = ""
-
+def read_pdf(file_bytes):
+    pdf = PdfReader(BytesIO(file_bytes))
+    pages = []
     for page in pdf.pages:
-        text += page.extract_text() or ""
+        text = page.extract_text() or ""
+        if text.strip():
+            pages.append(text.strip())
+    return "\n".join(pages)
 
-    return text
 
+def split_into_chunks(text):
+    words = text.split()
+    if not words:
+        return []
 
-# Split text into smaller chunks
-def chunk_text(text: str, size: int = 700):
-
+    chunk_size = 120
+    overlap = 20
     chunks = []
-
     start = 0
 
-    while start < len(text):
-
-        end = start + size
-
-        chunk = text[start:end]
-
-        chunks.append(chunk)
-
-        start = end - 100
+    while start < len(words):
+        piece = words[start : start + chunk_size]
+        chunks.append(" ".join(piece))
+        if start + chunk_size >= len(words):
+            break
+        start = start + chunk_size - overlap
 
     return chunks
 
 
-# Get words from text
-def get_words(text: str):
-
-    words = re.findall(r"[a-z0-9]+", text.lower())
-
-    return set(words)
+def _words(text):
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-# Find relevant chunks based on the question
-def retrieve(chunks, question, k=3):
-
-    question_words = get_words(question)
-
-    scores = []
+def find_matching_chunks(chunks, question):
+    question_words = _words(question)
+    scored = []
 
     for chunk in chunks:
+        shared = question_words & _words(chunk)
+        scored.append((len(shared), chunk))
 
-        chunk_words = get_words(chunk)
+    scored.sort(reverse=True)
+    best = [chunk for shared_count, chunk in scored[:3] if shared_count > 0]
 
-        score = len(question_words & chunk_words)
+    if best:
+        return best
+    if chunks:
+        return [chunks[0]]
+    return []
 
-        scores.append((score, chunk))
-
-    scores.sort(reverse=True)
-
-    results = []
-
-    for score, chunk in scores[:k]:
-
-        results.append(chunk)
-
-    return results
