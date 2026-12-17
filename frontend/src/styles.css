@@ -1,0 +1,60 @@
+body {
+  margin: 0;
+  font-family: sans-serif;
+  line-height: 1.4;
+}
+
+main {
+  max-width: 640px;
+  margin: 24px auto;
+  padding: 0 16px;
+}
+
+h1 {
+  font-size: 1.4rem;
+  margin: 0 0 4px;
+}
+
+.note {
+  color: #555;
+}
+
+.thread {
+  min-height: 240px;
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid #ccc;
+  padding: 8px 12px;
+  margin: 12px 0;
+}
+
+.thread p {
+  white-space: pre-wrap;
+}
+
+input[type="file"] {
+  color: transparent;
+  width: 110px;
+}
+
+input[type="file"]::file-selector-button {
+  color: initial;
+}
+
+form {
+  display: flex;
+  gap: 8px;
+}
+
+form input {
+  flex: 1;
+  padding: 6px 8px;
+}
+
+button {
+  margin: 0 8px 8px 0;
+}
+
+.error {
+  color: #a00;
+}
